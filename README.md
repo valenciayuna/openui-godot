@@ -6,19 +6,24 @@ Godot `Control` nodes**, live while the model is still streaming.
 Built for the [Burn The Chat](https://www.burnthechat.com) buildathon, Renderer track.
 
 ```
-root = Card([head, metrics, chart, actions])
-head = TextContent("Disk health", "large-heavy")
-metrics = Stack([m1, m2], "row")
-m1 = TextContent("91 / 100 score")
-m2 = TextContent("3 warnings")
-chart = BarChart([d1, d2], [bytes], "bar", "day", "bytes", 130)
-actions = Buttons([again], "row")
-again = Button("Run scan again", @ToAssistant("scan"), "primary")
+root = Card([head, sub, stats, chart, tbl, actions])
+head = TextContent("Your Tokyo weekend", "large-heavy")
+sub  = TextContent("Sat 20 – Sun 21 Dec · 22°C, clear", "small")
+stats = Stack([s1, s2, s3], "row")
+s1 = TextContent("Budget ¥42,800")
+...
+chart = BarChart([d1, d2, d3, d4], [cost], "bar", "day", "yen", 130)
+tbl  = Table([c1, c2, c3])
+c1 = Col("When", [Times], "string")
+actions = Buttons([book], "row")
+book = Button("Book the shinkansen", @ToAssistant("book"), "primary")
 ```
 
-That text becomes a real card with a heading, a metric row, a drawn bar chart and
-a working button — not a texture of a UI, an actual `PanelContainer` with
-`Label`, `Button` and a custom `Control` that paints the chart in `_draw()`.
+That is the answer to *"plan my weekend in Tokyo"* — a screen instead of a
+paragraph. It becomes a real card with a heading, a stat row, a drawn bar chart,
+a three-column table and a working button. Not a texture of a UI: an actual
+`PanelContainer` holding `Label`, `Button` and a custom `Control` that paints the
+chart in `_draw()`.
 
 <video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/openui-demo.mp4" controls muted playsinline width="100%"></video>
 

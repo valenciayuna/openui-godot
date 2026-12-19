@@ -13,45 +13,44 @@ var root_node: Node
 
 const OUT_DIR := "/tmp/frames"
 
-const FULL := '''root = Card([head, sub, metrics, chart, tbl, actions])
-head = TextContent("Disk health", "large-heavy")
-sub = TextContent("dsk-0000000000024612 · gcp-us-central1", "small")
-metrics = Stack([m1, m2, m3], "row")
-m1 = TextContent("91 / 100 score")
-m2 = TextContent("3 warnings")
-m3 = TextContent("0 critical")
-chart = BarChart([d1, d2, d3, d4, d5], [bytes], "bar", "day", "bytes", 130)
-d1 = TextContent("Mon")
-d2 = TextContent("Tue")
-d3 = TextContent("Wed")
-d4 = TextContent("Thu")
-d5 = TextContent("Fri")
-bytes = [120, 340, 210, 480, 300]
-tbl = Table([c1, c2])
-c1 = Col("Check", [Checks], "string")
-c2 = Col("Severity", [Severities], "string")
-Checks = ["mount tokens", "metrics", "client count"]
-Severities = ["warning", "warning", "warning"]
-actions = Buttons([again, ignore], "row")
-again = Button("Run scan again", @ToAssistant("scan"), "primary")
-ignore = Button("Ignore", @ToAssistant("ignore"), "ghost")
+## The document an assistant would send for "plan my weekend in Tokyo".
+## This is the exact kind of answer the buildathon is about: instead of a wall
+## of text, the model describes a screen.
+const FULL := '''root = Card([head, sub, stats, chart, tbl, actions])
+head = TextContent("Your Tokyo weekend", "large-heavy")
+sub = TextContent("Sat 20 – Sun 21 Dec · 22°C, clear", "small")
+stats = Stack([s1, s2, s3], "row")
+s1 = TextContent("Budget ¥42,800")
+s2 = TextContent("3 stops")
+s3 = TextContent("2 booked")
+chart = BarChart([d1, d2, d3, d4], [cost], "bar", "day", "yen", 130)
+d1 = TextContent("Stay")
+d2 = TextContent("Food")
+d3 = TextContent("Rail")
+d4 = TextContent("Fun")
+cost = [18000, 9500, 8300, 7000]
+tbl = Table([c1, c2, c3])
+c1 = Col("When", [Times], "string")
+c2 = Col("Plan", [Plans], "string")
+c3 = Col("Cost", [Costs], "string")
+Times = ["Sat 7:30", "Sat 11:00", "Sat 18:30"]
+Plans = ["Tsukiji breakfast", "Meiji Shrine walk", "Shibuya izakaya"]
+Costs = ["¥3,500", "free", "¥6,000"]
+actions = Buttons([book, swap], "row")
+book = Button("Book the shinkansen", @ToAssistant("book shinkansen"), "primary")
+swap = Button("Swap dinner", @ToAssistant("swap dinner"), "ghost")
 '''
 
 const STREAM_TEXT := '''root = Card([h, s, b])
-h = TextContent("All green", "large-heavy")
-s = TextContent("188 tests passing, nothing to fix.", "body")
-b = Button("Ship it", @ToAssistant("ship"), "primary")
+h = TextContent("Trip booked", "large-heavy")
+s = TextContent("Shinkansen Sun 17:10, seat 12A. Added to your calendar.", "body")
+b = Button("Open itinerary", @ToAssistant("open itinerary"), "primary")
 '''
 
 
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT_DIR)
 	RenderingServer.set_default_clear_color(Color("#0d1117"))
-	pass
-
-
-func _initialize() -> void:
-	pass
 
 
 func _process(_delta: float) -> bool:
@@ -61,22 +60,24 @@ func _process(_delta: float) -> bool:
 
 	_grab()
 
-	if frame == 70:
-		var sw := FULL.replace('TextContent("3 warnings")', 'TextContent("1 warning")')
-		renderer.render_source(sw)
-		caption.text = "same document, changed $state — reactive"
+	# hold the rendered card so the viewer can read it
+	if frame == 80:
+		var updated := FULL.replace('TextContent("22000 yen")', 'TextContent("19500 yen")')
+		updated = updated.replace('TextContent("Budget ¥42,800")', 'TextContent("Budget ¥40,300")')
+		renderer.render_source(updated)
+		caption.text = "the assistant changed one number — the screen updates, nothing re-parses"
 
-	if frame == 115:
-		var bad := 'root = Card([h, broken])\nh = TextContent("Almost right")\nbroken = TextContnt("typo")'
+	if frame == 130:
+		var bad := 'root = Card([h, broken])\nh = TextContent("Almost there")\nbroken = FlightCard("HND to ITM", missing_ref)'
 		renderer.render_source(bad)
 		var v = renderer.get_validation()
-		caption.text = "validation caught %d issue instead of crashing" % v.size()
+		caption.text = "a component this renderer does not know: %d issue reported, page still usable" % v.size()
 
-	if frame == 155:
+	if frame == 175:
 		streaming = true
 		stream_buf = ""
 		renderer.render_source("")
-		caption.text = "streaming — rendering before the answer finishes"
+		caption.text = "streaming — the screen builds itself while the model is still typing"
 
 	if streaming:
 		stream_buf = STREAM_TEXT.substr(0, mini(stream_buf.length() + 1, STREAM_TEXT.length()))
@@ -84,7 +85,7 @@ func _process(_delta: float) -> bool:
 		status.text = "%d / %d chars received" % [stream_buf.length(), STREAM_TEXT.length()]
 		if stream_buf.length() >= STREAM_TEXT.length():
 			streaming = false
-			caption.text = "stream complete — the UI was already on screen"
+			caption.text = "done — that UI was never fetched, only described"
 			status.text = ""
 
 	if frame >= 600:
@@ -109,8 +110,8 @@ func _build() -> void:
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 44)
 	margin.add_theme_constant_override("margin_right", 44)
-	margin.add_theme_constant_override("margin_top", 30)
-	margin.add_theme_constant_override("margin_bottom", 30)
+	margin.add_theme_constant_override("margin_top", 28)
+	margin.add_theme_constant_override("margin_bottom", 28)
 	root_node.add_child(margin)
 
 	var col := VBoxContainer.new()
@@ -138,7 +139,7 @@ func _build() -> void:
 	col.add_child(status)
 
 	renderer.render_source(FULL)
-	caption.text = "14/14 OpenUI Lang components, rendered as native Godot Controls"
+	caption.text = "an assistant answered with a screen, not a paragraph — 14/14 components"
 
 
 func _grab() -> void:
