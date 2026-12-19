@@ -20,6 +20,10 @@ That text becomes a real card with a heading, a metric row, a drawn bar chart an
 a working button — not a texture of a UI, an actual `PanelContainer` with
 `Label`, `Button` and a custom `Control` that paints the chart in `_draw()`.
 
+<video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/openui-demo.mp4" controls muted playsinline width="100%"></video>
+
+*20-second demo: render, reactivity, validation, streaming.*
+
 ![Rendered dashboard](docs/01-rendered.png)
 
 ## Why native matters
