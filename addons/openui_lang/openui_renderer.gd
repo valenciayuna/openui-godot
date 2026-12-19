@@ -235,7 +235,10 @@ func _arg_text(node: Dictionary, i: int, fallback: String = "") -> String:
 func _rebuild(root_node: Dictionary) -> void:
 	if _root_box == null:
 		_ready()
+	# queue_free() is deferred, so old nodes would still be findable in the same
+	# frame. Detach and free eagerly: re-rendering must leave exactly one tree.
 	for c in _root_box.get_children():
+		_root_box.remove_child(c)
 		c.queue_free()
 
 	var n := _resolve(root_node)
@@ -454,8 +457,44 @@ func _build_form(n: Dictionary) -> Control:
 		v.add_child(b)
 
 	panel.add_child(v)
+
+	# wire every Button that actually landed in this panel, after the tree exists
+	var found_btns: Array = []
+	_collect_buttons(panel, found_btns)
+	for b in found_btns:
+		var nm: String = form_name
+		b.pressed.connect(func():
+			var values := _collect_fields(panel)
+			submitted.emit(nm, values)
+			action.emit("submit:" + nm, values))
 	panel.set_meta("form_name", form_name)
 	return panel
+
+
+## Walk a container and read every LineEdit / OptionButton that carries a
+## field_name meta, so a form submits real values.
+func _collect_fields(root: Node) -> Dictionary:
+	var out := {}
+	_walk_fields(root, out)
+	return out
+
+
+func _collect_buttons(node: Node, out: Array) -> void:
+	if node is Button:
+		out.append(node)
+	for c in node.get_children():
+		_collect_buttons(c, out)
+
+
+func _walk_fields(node: Node, out: Dictionary) -> void:
+	if node.has_meta("field_name"):
+		var key: String = str(node.get_meta("field_name"))
+		if node is LineEdit:
+			out[key] = node.text
+		elif node is OptionButton:
+			out[key] = node.get_item_text(node.selected) if node.selected >= 0 else ""
+	for c in node.get_children():
+		_walk_fields(c, out)
 
 
 func _build_form_control(n: Dictionary) -> Control:
@@ -511,15 +550,38 @@ func _build_input(n: Dictionary) -> Control:
 
 func _build_select(n: Dictionary) -> Control:
 	var field_name := _arg_text(n, 0, "select")
+	var placeholder := _arg_text(n, 2, "")
+	var preset := _arg_text(n, 4, "")
+
 	var opt := OptionButton.new()
 	opt.name = "select_" + field_name
 	opt.custom_minimum_size = Vector2(0, 34)
 	opt.set_meta("field_name", field_name)
 
-	var items := _resolve(_arg(n, 1, {}))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#0d1117")
+	sb.border_color = BORDER
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(8)
+	opt.add_theme_stylebox_override("normal", sb)
+
+	var items = _resolve_chain(_arg(n, 1, {"k": "Arr", "els": []}))
+	var added := 0
 	if items.get("k") == "Arr":
 		for e in items.get("els", []):
-			opt.add_item(_text_of(e))
+			var item = _resolve_chain(e) if e is Dictionary else e
+			var label := _text_of(item) if item is Dictionary else str(item)
+			if label != "":
+				opt.add_item(label)
+				if label == preset:
+					opt.selected = added
+				added += 1
+
+	if added == 0:
+		# no items: still show the placeholder so the control is not blank
+		opt.add_item(placeholder if placeholder != "" else "—")
+		opt.disabled = true
 	return opt
 
 
@@ -535,7 +597,7 @@ func _build_tabs(n: Dictionary) -> Control:
 func _build_tab_item(n: Dictionary) -> Control:
 	var trigger := _arg_text(n, 1, "Tab")
 	var vb := VBoxContainer.new()
-	vb.name = trigger
+	vb.name = trigger if trigger != "" else "Tab"
 	var content := _arg(n, 2)
 	if content != null and content is Dictionary:
 		var c := _build(content)
@@ -635,6 +697,11 @@ func _build_bar_chart(n: Dictionary) -> Control:
 	chart.series = _resolve(_arg(n, 1, {"k": "Arr", "els": []}))
 	chart.resolve = Callable(self, "_text_of")
 	chart.deref = Callable(self, "_resolve")
+	chart.x_label = _arg_text(n, 3, "")
+	chart.y_label = _arg_text(n, 4, "")
+	var stack_arg: Variant = _arg(n, 6)
+	if stack_arg is Dictionary and stack_arg.get("k") == "Bool":
+		chart.stacked = bool(stack_arg.get("v", false))
 	chart.custom_minimum_size = Vector2(0, _arg(n, 5, 140.0) if typeof(_arg(n, 5)) == TYPE_FLOAT else 140)
 	return chart
 
@@ -683,36 +750,82 @@ class _BarChart extends Control:
 				for e in n.get("els", []):
 					_collect(e, out)
 
+	## Multiple series arrays stack or group side by side depending on the flag.
+	var stacked := false
+	var x_label := ""
+	var y_label := ""
+
 	func _draw() -> void:
 		var bar_w := 28.0
 		var gap := 10.0
-		var max_h := size.y - 26.0
+		var max_h := size.y - 34.0
 		var x := 8.0
+		var top := 14.0
 
-		var values: Array = []
+		# each entry in `series` is one data series
+		var all_series: Array = []
 		if series.get("k") == "Arr":
 			for s in series.get("els", []):
-				_collect(s, values)
-		if values.is_empty():
+				var one: Array = []
+				_collect(s, one)
+				if not one.is_empty():
+					all_series.append(one)
+		if all_series.is_empty():
 			return
 
 		var peak: float = 0.0001
-		for v in values:
-			peak = maxf(peak, float(v))
+		if stacked:
+			var n := 0
+			for sr in all_series:
+				n = maxi(n, sr.size())
+			for i in range(n):
+				var total := 0.0
+				for sr in all_series:
+					if i < sr.size():
+						total += float(sr[i])
+				peak = maxf(peak, total)
+		else:
+			for sr in all_series:
+				for v in sr:
+					peak = maxf(peak, float(v))
 
+		var font := ThemeDB.fallback_font
 		var label_names: Array = []
 		if labels.get("k") == "Arr":
 			for l in labels.get("els", []):
 				label_names.append(resolve.call(l))
 
-		var font := ThemeDB.fallback_font
-		for i in range(values.size()):
-			var h: float = (float(values[i]) / peak) * max_h
-			var col := Color("#58a6ff")
-			if i % 2 == 1:
-				col = Color("#3fb950")
-			draw_rect(Rect2(x, size.y - 20.0 - h, bar_w, h), col, true)
+		var count: int = all_series[0].size()
+		for i in range(count):
+			var base_y: float = size.y - 20.0
+			if stacked:
+				for si in range(all_series.size()):
+					var sr: Array = all_series[si]
+					if i >= sr.size():
+						continue
+					var hh: float = (float(sr[i]) / peak) * max_h
+					var col := Color("#58a6ff") if si == 0 else Color("#3fb950")
+					draw_rect(Rect2(x, base_y - hh, bar_w, hh), col, true)
+					base_y -= hh
+			else:
+				var n_s: int = all_series.size()
+				var w_each: float = maxf(6.0, (bar_w - (n_s - 1) * 2.0) / float(n_s))
+				for si in range(n_s):
+					var sr: Array = all_series[si]
+					if i >= sr.size():
+						continue
+					var hh: float = (float(sr[i]) / peak) * max_h
+					var col := Color("#58a6ff") if si == 0 else Color("#3fb950")
+					draw_rect(Rect2(x + si * (w_each + 2.0), size.y - 20.0 - hh, w_each, hh), col, true)
+
 			if i < label_names.size():
 				draw_string(font, Vector2(x, size.y - 6.0), str(label_names[i]),
 					HORIZONTAL_ALIGNMENT_LEFT, bar_w + gap, 10, Color("#8b949e"))
 			x += bar_w + gap
+
+		# axis labels
+		if y_label != "":
+			draw_string(font, Vector2(2, 10), y_label, HORIZONTAL_ALIGNMENT_LEFT, 200, 9, Color("#6e7681"))
+		if x_label != "":
+			draw_string(font, Vector2(size.x - 80, size.y - 2), x_label,
+				HORIZONTAL_ALIGNMENT_RIGHT, 78, 9, Color("#6e7681"))

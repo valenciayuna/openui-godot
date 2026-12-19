@@ -84,7 +84,7 @@ and there is a test for it.
 The demo renders mid-stream and writes `docs/04-streamed.png` from a buffer that
 is deliberately cut mid-string:
 
-![Streamed](docs/04-streamed.png)
+![Streamed](docs/05-streamed.png)
 
 ## Reactivity
 
@@ -99,6 +99,21 @@ root = Card([t], $mode)
 
 ![Reactive](docs/02-reactive.png)
 
+## Forms that return values
+
+A `Form` is not decoration. Every `LineEdit` and `OptionButton` inside it carries
+its field name, and pressing an action button collects them into a dictionary:
+
+```gdscript
+renderer.submitted.connect(func(form_name: String, values: Dictionary):
+    print(form_name, values)     # prefs {"city": "Osaka", "budget": "Mid", ...})
+```
+
+`Select` honours both its placeholder (shown, disabled, when there are no items)
+and its preset `value` argument, so a form can arrive with a choice already made.
+
+![Form](docs/03-form.png)
+
 ## Validation instead of crashes
 
 A typo in a component name should produce a message, not an exception. The
@@ -110,7 +125,7 @@ args, expected types — and reports the same codes `lang-core` uses:
 A component that fails lookup still renders as a labelled placeholder, so the
 rest of the document stays usable:
 
-![Validation](docs/03-validation.png)
+![Validation](docs/04-validation.png)
 
 ## Install
 
@@ -156,6 +171,7 @@ tests/
   test_parser.gd        50 tests
   test_renderer.gd      23 tests
   test_validation.gd    12 tests
+  test_features.gd      16 tests (forms, select, tabs, stacked charts)
 ```
 
 ## Tests
@@ -166,7 +182,7 @@ godot --headless --script tests/test_renderer.gd
 godot --headless --script tests/test_validation.gd
 ```
 
-85 assertions, plain GDScript `SceneTree` scripts — no test framework to
+102 assertions, plain GDScript `SceneTree` scripts — no test framework to
 install. They cover the lexer, statement splitting, operator precedence, the
 streaming repair, every component builder, the action signal, reactive state,
 ternary branches, unknown-component degradation, and the full validation set.
@@ -185,12 +201,12 @@ because it screenshots the viewport rather than needing a window.
 
 ## What it does not do
 
-- **No queries or mutations."** `RuntimeRef` nodes are parsed but not resolved;
+- **No queries or mutations.** `RuntimeRef` nodes are parsed but not resolved;
   there is no transport to a model in this package. Actions are emitted as
   signals for the host app to handle.
 - **No animations.** Components appear; they do not transition. Godot's `Tween`
   would be the place to add it.
 - **`Table` is a `GridContainer`,** not a sortable data grid. Godot ships no
   table control, and a real one is a project of its own.
-- **`BarChart` draws a single series.** The signature accepts stacked groups but
-  the drawing code ignores `stackGroups`.
+- **`BarChart` styling is fixed.** It draws stacked or grouped series and axis
+  labels, but colours are hardcoded rather than theme-driven.

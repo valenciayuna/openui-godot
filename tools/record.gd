@@ -1,6 +1,6 @@
 extends SceneTree
-## Records every frame of the demo as a PNG so they can be cut into a video.
-## Run: xvfb-run -a godot --path . --script tools/record.gd
+## Records every frame of the demo. Run:
+##   xvfb-run -a godot --path . --script tools/record.gd
 
 var renderer: Control
 var caption: Label
@@ -13,17 +13,15 @@ var root_node: Node
 
 const OUT_DIR := "/tmp/frames"
 
-## The document an assistant would send for "plan my weekend in Tokyo".
-## This is the exact kind of answer the buildathon is about: instead of a wall
-## of text, the model describes a screen.
-const FULL := '''root = Card([head, sub, stats, chart, tbl, actions])
+## The answer to "plan my weekend in Tokyo" — a screen, not a paragraph.
+const TRIP := '''root = Card([head, sub, stats, chart, tbl, act])
 head = TextContent("Your Tokyo weekend", "large-heavy")
 sub = TextContent("Sat 20 – Sun 21 Dec · 22°C, clear", "small")
 stats = Stack([s1, s2, s3], "row")
 s1 = TextContent("Budget ¥42,800")
 s2 = TextContent("3 stops")
 s3 = TextContent("2 booked")
-chart = BarChart([d1, d2, d3, d4], [cost], "bar", "day", "yen", 130)
+chart = BarChart([d1, d2, d3, d4], [cost], "bar", "day", "yen", 120)
 d1 = TextContent("Stay")
 d2 = TextContent("Food")
 d3 = TextContent("Rail")
@@ -36,15 +34,26 @@ c3 = Col("Cost", [Costs], "string")
 Times = ["Sat 7:30", "Sat 11:00", "Sat 18:30"]
 Plans = ["Tsukiji breakfast", "Meiji Shrine walk", "Shibuya izakaya"]
 Costs = ["¥3,500", "free", "¥6,000"]
-actions = Buttons([book, swap], "row")
-book = Button("Book the shinkansen", @ToAssistant("book shinkansen"), "primary")
-swap = Button("Swap dinner", @ToAssistant("swap dinner"), "ghost")
+act = Buttons([book, swap], "row")
+book = Button("Book the shinkansen", @ToAssistant("book"), "primary")
+swap = Button("Swap dinner", @ToAssistant("swap"), "ghost")
 '''
 
-const STREAM_TEXT := '''root = Card([h, s, b])
+## A form the user can actually fill in and submit.
+const FORM := '''root = Form("prefs", acts, [f1, f2, f3])
+f1 = FormControl("Where", Input("city", "Tokyo", "text"))
+f2 = FormControl("Budget", Select("budget", levels, "Pick a range", null, "Mid"))
+f3 = FormControl("Style", Input("style", "food, walking, museums", "text"))
+acts = Buttons([go], "row")
+go = Button("Plan it", @ToAssistant("plan"), "primary")
+levels = ["Budget", "Mid", "Luxury"]
+'''
+
+## The streamed follow-up.
+const CONFIRM := '''root = Card([h, s, b])
 h = TextContent("Trip booked", "large-heavy")
 s = TextContent("Shinkansen Sun 17:10, seat 12A. Added to your calendar.", "body")
-b = Button("Open itinerary", @ToAssistant("open itinerary"), "primary")
+b = Button("Open itinerary", @ToAssistant("open"), "primary")
 '''
 
 
@@ -57,33 +66,48 @@ func _process(_delta: float) -> bool:
 	if frame == 0:
 		_build()
 	frame += 1
-
 	_grab()
 
-	# hold the rendered card so the viewer can read it
-	if frame == 80:
-		var updated := FULL.replace('TextContent("22000 yen")', 'TextContent("19500 yen")')
-		updated = updated.replace('TextContent("Budget ¥42,800")', 'TextContent("Budget ¥40,300")')
+	if frame == 90:
+		var updated := TRIP.replace('TextContent("Budget ¥42,800")', 'TextContent("Budget ¥40,300")')
 		renderer.render_source(updated)
-		caption.text = "the assistant changed one number — the screen updates, nothing re-parses"
+		caption.text = "the assistant changes one number — the screen updates, nothing re-parses"
 
-	if frame == 130:
-		var bad := 'root = Card([h, broken])\nh = TextContent("Almost there")\nbroken = FlightCard("HND to ITM", missing_ref)'
+	if frame == 150:
+		renderer.render_source(FORM)
+		caption.text = "a form: real LineEdits, a real dropdown, and a submit that returns values"
+		# type into the fields so the submit has something to report
+		var edits: Array = []
+		_find_all(renderer, "LineEdit", edits)
+		if edits.size() >= 1:
+			edits[0].text = "Osaka"
+		if edits.size() >= 2:
+			edits[1].text = "street food, arcades"
+
+	if frame == 200:
+		var btns: Array = []
+		_find_all(renderer, "Button", btns)
+		if not btns.is_empty():
+			btns[0].emit_signal("pressed")
+		caption.text = "submitting hands the host app the field values as a dictionary"
+
+	if frame == 245:
+		var bad := 'root = Card([h, broken])\nh = TextContent("Almost there")\nbroken = FlightCard("HND to ITM", missing)'
 		renderer.render_source(bad)
 		var v = renderer.get_validation()
 		caption.text = "a component this renderer does not know: %d issue reported, page still usable" % v.size()
 
-	if frame == 175:
+	if frame == 300:
 		streaming = true
 		stream_buf = ""
 		renderer.render_source("")
 		caption.text = "streaming — the screen builds itself while the model is still typing"
 
 	if streaming:
-		stream_buf = STREAM_TEXT.substr(0, mini(stream_buf.length() + 1, STREAM_TEXT.length()))
+		stream_buf = CONFIRM.substr(0, mini(stream_buf.length() + 1, CONFIRM.length()))
 		renderer.render_source(stream_buf)
-		status.text = "%d / %d chars received" % [stream_buf.length(), STREAM_TEXT.length()]
-		if stream_buf.length() >= STREAM_TEXT.length():
+		status.text = "%d / %d chars received" % [stream_buf.length(), CONFIRM.length()]
+		if stream_buf.length() >= CONFIRM.length():
 			streaming = false
 			caption.text = "done — that UI was never fetched, only described"
 			status.text = ""
@@ -92,6 +116,13 @@ func _process(_delta: float) -> bool:
 		print("frames written: ", shots)
 		quit(0)
 	return false
+
+
+func _find_all(root: Node, cls: String, out: Array) -> void:
+	if root.get_class() == cls or root.is_class(cls):
+		out.append(root)
+	for c in root.get_children():
+		_find_all(c, cls, out)
 
 
 func _build() -> void:
@@ -138,7 +169,7 @@ func _build() -> void:
 	status.add_theme_color_override("font_color", Color("#484f58"))
 	col.add_child(status)
 
-	renderer.render_source(FULL)
+	renderer.render_source(TRIP)
 	caption.text = "an assistant answered with a screen, not a paragraph — 14/14 components"
 
 

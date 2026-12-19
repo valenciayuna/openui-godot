@@ -84,10 +84,15 @@ func _init() -> void:
 	_check("Submit button located", found != null)
 	if found != null:
 		found.emit_signal("pressed")
-		_check("pressing Submit emits the action", fired.size() == 1, str(fired))
-		if fired.size() == 1:
-			_check("action name is ToAssistant", fired[0][0] == "ToAssistant", str(fired[0][0]))
-			_check("payload is the label", fired[0][1] == "Sign me up", str(fired[0][1]))
+		# a Button inside a Form fires twice: its own @ToAssistant action, and
+		# the form's submit event carrying every field value
+		_check("pressing Submit emits actions", fired.size() == 2, str(fired))
+		var direct := fired.filter(func(f): return f[0] == "ToAssistant")
+		_check("action name is ToAssistant", direct.size() == 1, str(fired))
+		if direct.size() == 1:
+			_check("payload is the label", direct[0][1] == "Sign me up", str(direct[0][1]))
+		var submits := fired.filter(func(f): return str(f[0]).begins_with("submit:"))
+		_check("form submit also fires", submits.size() == 1, str(fired))
 
 	# --- 3. streaming: render a half-arrived document
 	var stream := 'root = Card([h, s])\nh = TextContent("All green", "large")\ns = TextContent("Tes'
