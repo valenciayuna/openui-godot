@@ -1,0 +1,11 @@
+[application]
+config/name="OpenUI for Godot"
+config/features=PackedStringArray("4.4")
+run/main_scene="res://demo/demo.tscn"
+
+[display]
+window/size/viewport_width=900
+window/size/viewport_height=700
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

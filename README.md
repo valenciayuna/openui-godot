@@ -1,0 +1,187 @@
+# OpenUI for Godot
+
+Render [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax) as **native
+Godot `Control` nodes**, live while the model is still streaming.
+
+Built for the [Burn The Chat](https://www.burnthechat.com) buildathon, Renderer track.
+
+```
+root = Card([head, metrics, chart, actions])
+head = TextContent("Disk health", "large-heavy")
+metrics = Stack([m1, m2], "row")
+m1 = TextContent("91 / 100 score")
+m2 = TextContent("3 warnings")
+chart = BarChart([d1, d2], [bytes], "bar", "day", "bytes", 130)
+actions = Buttons([again], "row")
+again = Button("Run scan again", @ToAssistant("scan"), "primary")
+```
+
+That text becomes a real card with a heading, a metric row, a drawn bar chart and
+a working button — not a texture of a UI, an actual `PanelContainer` with
+`Label`, `Button` and a custom `Control` that paints the chart in `_draw()`.
+
+![Rendered dashboard](docs/01-rendered.png)
+
+## Why native matters
+
+Godot has no DOM. A renderer that fakes UI with textures is a picture of an
+interface; you cannot type into it, tab through it, or theme it. This one builds
+`Control` nodes, so everything the engine does for a hand-built scene works here:
+
+- inputs are real `LineEdit` and `OptionButton` — keyboard focus, IME, selection
+- buttons emit signals, and `@ToAssistant(...)` actions reach your code
+- the whole tree rescales with the viewport because it uses Godot's container
+  layout, not fixed pixel positions
+- you can restyle it with any Godot `Theme` without touching the renderer
+
+## Spec coverage: 14 / 14
+
+Every component in the official `openuiLibrary` has a builder:
+
+| Component | Godot mapping |
+| --- | --- |
+| `Stack` | `VBoxContainer` / `HBoxContainer` by `direction` |
+| `Card` | `PanelContainer` with a `StyleBoxFlat`, variant-aware border |
+| `TextContent` | `Label`, size-aware (body / large / large-heavy / small / caption) |
+| `Form` | `PanelContainer` grouping fields and actions |
+| `FormControl` | `VBoxContainer` of label + input + hint |
+| `Input` | `LineEdit`, `type=password` sets `secret` |
+| `Select` | `OptionButton` populated from the items array |
+| `Button` | `Button` with primary / secondary / ghost styles |
+| `Buttons` | `HBoxContainer` aligned to the end |
+| `Tabs` | `TabContainer` |
+| `TabItem` | `VBoxContainer` named by its trigger |
+| `Table` | `GridContainer` with a header row per `Col` and one row per data index |
+| `Col` | a table column; standalone renders as a caption |
+| `BarChart` | custom `Control` painting bars in `_draw()` |
+
+Run `renderer.coverage()` to get the same number at runtime — the demo prints it.
+
+## Streaming
+
+An LLM sends a partial document on every token. `auto_close()` repairs the one
+thing that can actually be broken — the **last** line — by closing unclosed
+strings and brackets, so a half-arrived document still parses:
+
+```
+root = Card([h, s        →     root = Card([h, s])
+h = TextContent("Hel            h = TextContent("Hel")
+```
+
+Earlier lines are already complete, so a balanced bracket on a finished line is
+never reopened. That distinction was the first real bug found in this codebase
+and there is a test for it.
+
+The demo renders mid-stream and writes `docs/04-streamed.png` from a buffer that
+is deliberately cut mid-string:
+
+![Streamed](docs/04-streamed.png)
+
+## Reactivity
+
+`$name = value` statements populate a state dictionary. `StateRef` and ternary
+expressions read from it, so changing state changes what renders — no
+re-parsing, no rebuild from scratch:
+
+```
+$mode = "warning"
+root = Card([t], $mode)
+```
+
+![Reactive](docs/02-reactive.png)
+
+## Validation instead of crashes
+
+A typo in a component name should produce a message, not an exception. The
+library registry carries every component's signature — required args, optional
+args, expected types — and reports the same codes `lang-core` uses:
+
+`unknown-component` · `missing-required` · `null-required` · `type-mismatch` · `excess-args`
+
+A component that fails lookup still renders as a labelled placeholder, so the
+rest of the document stays usable:
+
+![Validation](docs/03-validation.png)
+
+## Install
+
+Copy the addon into your project:
+
+```sh
+cp -r addons/openui_lang your-project/addons/
+```
+
+Then, in any scene:
+
+```gdscript
+const Renderer := preload("res://addons/openui_lang/openui_renderer.gd")
+
+var renderer := Renderer.new()
+renderer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+add_child(renderer)
+
+# full document
+renderer.render_source("root = Card([t])\nt = TextContent(\"Hello\")")
+
+# or feed a growing buffer as the model streams
+renderer.feed_token_chunk(buffer)
+
+# actions come back as a signal
+renderer.action.connect(func(name: String, payload: Variant):
+    print("user pressed ", name, " with ", payload))
+```
+
+Requires Godot 4.4+. No dependencies, no plugins, pure GDScript.
+
+## Files
+
+```
+addons/openui_lang/
+  openui_lang.gd        lexer + statement splitter + auto_close
+  openui_expr.gd        expression parser, 17-node AST
+  openui_library.gd     component signatures + validation + coverage
+  openui_renderer.gd    AST -> Godot Control tree
+demo/
+  demo.gd, demo.tscn    the scene that produced every screenshot here
+tests/
+  test_parser.gd        50 tests
+  test_renderer.gd      23 tests
+  test_validation.gd    12 tests
+```
+
+## Tests
+
+```sh
+godot --headless --script tests/test_parser.gd
+godot --headless --script tests/test_renderer.gd
+godot --headless --script tests/test_validation.gd
+```
+
+85 assertions, plain GDScript `SceneTree` scripts — no test framework to
+install. They cover the lexer, statement splitting, operator precedence, the
+streaming repair, every component builder, the action signal, reactive state,
+ternary branches, unknown-component degradation, and the full validation set.
+
+The renderer tests assert against the **actual node tree**: two `LineEdit`s for
+two `Input`s, two `Button`s, the chart present, the title text findable.
+
+## Recording the demo
+
+```sh
+xvfb-run -a godot --path .
+```
+
+Writes `docs/01-rendered.png` … `docs/04-streamed.png` and exits. Works headless
+because it screenshots the viewport rather than needing a window.
+
+## What it does not do
+
+- **No queries or mutations."** `RuntimeRef` nodes are parsed but not resolved;
+  there is no transport to a model in this package. Actions are emitted as
+  signals for the host app to handle.
+- **No animations.** Components appear; they do not transition. Godot's `Tween`
+  would be the place to add it.
+- **`Table` is a `GridContainer`,** not a sortable data grid. Godot ships no
+  table control, and a real one is a project of its own.
+- **`BarChart` draws a single series.** The signature accepts stacked groups but
+  the drawing code ignores `stackGroups`.
