@@ -25,10 +25,11 @@ a three-column table and a working button. Not a texture of a UI: an actual
 `PanelContainer` holding `Label`, `Button` and a custom `Control` that paints the
 chart in `_draw()`.
 
-<video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/openui-ingame.mp4" controls muted playsinline width="100%"></video>
+<video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/submission-demo.mp4" controls muted playsinline width="100%"></video>
 
-*An NPC dialogue panel, written by the model and streamed into a running game.
-Nothing in this frame was hardcoded — the panel is OpenUI Lang parsed at runtime.*
+*74 seconds, no narration needed: OpenUI Lang on the left, the interface it
+becomes on the right, then the same renderer streaming an NPC dialogue panel
+into a running dungeon whose buttons change real game state.*
 
 ![In-game dialogue](docs/00-ingame.png)
 
