@@ -1,246 +1,230 @@
+<div align="center">
+
 # OpenUI for Godot
 
-Render [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax) as **native
-Godot `Control` nodes**, live while the model is still streaming.
+**Render [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax) as native Godot `Control` nodes — live, while the model is still streaming.**
 
-Built for the [Burn The Chat](https://www.burnthechat.com) buildathon, Renderer track.
+`14/14 spec components` · `102 tests` · `pure GDScript` · `zero dependencies`
 
-```
-root = Card([head, sub, stats, chart, tbl, actions])
-head = TextContent("Your Tokyo weekend", "large-heavy")
-sub  = TextContent("Sat 20 – Sun 21 Dec · 22°C, clear", "small")
-stats = Stack([s1, s2, s3], "row")
-s1 = TextContent("Budget ¥42,800")
-...
-chart = BarChart([d1, d2, d3, d4], [cost], "bar", "day", "yen", 130)
-tbl  = Table([c1, c2, c3])
-c1 = Col("When", [Times], "string")
-actions = Buttons([book], "row")
-book = Button("Book the shinkansen", @ToAssistant("book"), "primary")
-```
+Built for [Burn The Chat](https://www.burnthechat.com) · Renderer track
 
-That is the answer to *"plan my weekend in Tokyo"* — a screen instead of a
-paragraph. It becomes a real card with a heading, a stat row, a drawn bar chart,
-a three-column table and a working button. Not a texture of a UI: an actual
-`PanelContainer` holding `Label`, `Button` and a custom `Control` that paints the
-chart in `_draw()`.
+</div>
+
+---
 
 <video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/submission-demo.mp4" controls muted playsinline width="100%"></video>
 
-*74 seconds, no narration needed: OpenUI Lang on the left, the interface it
-becomes on the right, then the same renderer streaming an NPC dialogue panel
-into a running dungeon whose buttons change real game state.*
+**74 seconds.** Left: the OpenUI Lang a model writes. Right: the interface it becomes. Then the same renderer streams an NPC dialogue panel into a running dungeon whose buttons change real game state.
 
-![In-game dialogue](docs/00-ingame.png)
+---
 
-<video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/openui-demo.mp4" controls muted playsinline width="100%"></video>
+## The problem
 
-*The renderer on its own: render, reactivity, forms, validation, streaming.*
+Godot has no DOM.
 
-![Rendered dashboard](docs/01-rendered.png)
+Every generative-UI toolkit — every "the model answers with a screen" demo — assumes there is one. React, Vue, Svelte, SwiftUI, Compose, Vim, JavaFX: all solved. **Godot was not.**
 
-## Why this is not a chat window
+So if you are building a game and you want an NPC to hand the player a menu, a shop, a quest board — generated live by a model rather than hardcoded — there was no path. You would have to invent the whole translation layer yourself:
 
-Generative UI demos all look alike because they all render the same thing: a card
-in a browser tab. The interesting part of running OpenUI **inside a game engine**
-is that the interface is not the destination — it is part of a world that is
-still running.
+```
+root = Card([head, opts], "warning")        ← this is just text
+head = TextContent("WARDEN · depth 3")      ← nothing on screen yet
+opts = Buttons([pay, fight], "row")
+```
 
-Three things that only work because this is Godot, not a web page:
+This is that translation layer.
 
-1. **The panel is drawn over a live world.** The dungeon behind it keeps
-   simulating at 60 FPS. No page. No reload. The dialogue box lands on top of a
-   character who is mid-animation.
-2. **It reads real game state.** `HP`, `GOLD`, `DEPTH` in the HUD are variables
-   the game owns. The panel is not describing a fictional scenario — it is
-   answering the state the player is actually in, and its buttons write back:
-   paying the warden sets `gold` to zero and heals you through the gate.
-3. **Streaming is not typing.** On the web, streaming a UI means text appearing
-   in a box. Here the control tree is rebuilt per chunk while the game loop
-   keeps its frame budget. The panel assembles itself without ever pausing the
-   world.
+## What it does
 
-That is the thing a chatbot cannot copy. An NPC that can hand you a new interface
-mid-fight, built from what the model knows about your run.
+Three stages, each a real pass over the text:
 
-![Streaming into a live game](docs/00-streaming-ingame.png)
+**1. Parse.** A line-oriented grammar becomes a 17-node AST. `auto_close()` repairs a half-arrived document by closing unclosed strings and brackets on the **last** line only, so a streamed prefix parses without corrupting earlier statements.
 
-## Why native matters
+**2. Validate.** Every component is checked against its signature. A typo becomes a structured error with the same code `lang-core` emits — not an exception.
 
-Godot has no DOM. A renderer that fakes UI with textures is a picture of an
-interface; you cannot type into it, tab through it, or theme it. This one builds
-`Control` nodes, so everything the engine does for a hand-built scene works here:
+**3. Render.** The AST becomes Godot `Control` nodes. Real `PanelContainer`, `Label`, `Button`, `LineEdit`, `OptionButton`, `TabContainer`, `GridContainer`. A custom `Control` paints charts in `_draw()`.
 
-- inputs are real `LineEdit` and `OptionButton` — keyboard focus, IME, selection
-- buttons emit signals, and `@ToAssistant(...)` actions reach your code
-- the whole tree rescales with the viewport because it uses Godot's container
-  layout, not fixed pixel positions
-- you can restyle it with any Godot `Theme` without touching the renderer
+```
+OpenUI Lang  ──parse──▶  AST  ──validate──▶  findings
+                                  │
+                                  ▼
+                          build Control tree  ──▶  native Godot UI
+```
 
-## Spec coverage: 14 / 14
+## Why not just fake it with textures
 
-Every component in the official `openuiLibrary` has a builder:
+You could render a UI to an image and slap it on a quad. It would look identical in a screenshot and be useless in a game:
+
+| | Textures | This renderer |
+| --- | --- | --- |
+| Player can type in it | ✗ | ✓ real `LineEdit` |
+| Keyboard focus / tab order | ✗ | ✓ |
+| Theme overrides apply | ✗ | ✓ any Godot `Theme` |
+| Rescales with the viewport | ✗ | ✓ container layout |
+| Buttons reach your game | ✗ | ✓ signals |
+| Accessible text | ✗ | ✓ `Label.text` |
+
+Every frame in this README is a screenshot of real Control nodes running in a real Godot viewport. Nothing is a mockup.
+
+## Spec coverage — 14 / 14
 
 | Component | Godot mapping |
 | --- | --- |
 | `Stack` | `VBoxContainer` / `HBoxContainer` by `direction` |
-| `Card` | `PanelContainer` with a `StyleBoxFlat`, variant-aware border |
-| `TextContent` | `Label`, size-aware (body / large / large-heavy / small / caption) |
+| `Card` | `PanelContainer` + `StyleBoxFlat`, variant-aware border |
+| `TextContent` | `Label`, size-aware (body · large · large-heavy · small · caption) |
 | `Form` | `PanelContainer` grouping fields and actions |
-| `FormControl` | `VBoxContainer` of label + input + hint |
-| `Input` | `LineEdit`, `type=password` sets `secret` |
-| `Select` | `OptionButton` populated from the items array |
+| `FormControl` | `VBoxContainer`: label + input + hint |
+| `Input` | `LineEdit` (`type=password` sets `secret`) |
+| `Select` | `OptionButton`, placeholder and preset value honoured |
 | `Button` | `Button` with primary / secondary / ghost styles |
-| `Buttons` | `HBoxContainer` aligned to the end |
+| `Buttons` | `HBoxContainer`, end-aligned |
 | `Tabs` | `TabContainer` |
 | `TabItem` | `VBoxContainer` named by its trigger |
-| `Table` | `GridContainer` with a header row per `Col` and one row per data index |
+| `Table` | `GridContainer`: header row per `Col`, one row per data index |
 | `Col` | a table column; standalone renders as a caption |
-| `BarChart` | custom `Control` painting bars in `_draw()` |
+| `BarChart` | custom `Control`, stacked or grouped series, axis labels |
 
-Run `renderer.coverage()` to get the same number at runtime — the demo prints it.
+`renderer.coverage()` returns the same number at runtime.
 
 ## Streaming
 
-An LLM sends a partial document on every token. `auto_close()` repairs the one
-thing that can actually be broken — the **last** line — by closing unclosed
-strings and brackets, so a half-arrived document still parses:
+An LLM does not send a document. It sends a document **being written**.
+
+The naive approach — re-parse the whole buffer every token — breaks the moment a string is cut mid-word. This parser repairs instead of rejecting:
 
 ```
-root = Card([h, s        →     root = Card([h, s])
-h = TextContent("Hel            h = TextContent("Hel")
+root = Card([h, s          root = Card([h, s])
+h = TextContent("Hel   →   h = TextContent("Hel")
 ```
 
-Earlier lines are already complete, so a balanced bracket on a finished line is
-never reopened. That distinction was the first real bug found in this codebase
-and there is a test for it.
+Only the last line is repaired. A balanced bracket on a finished line is never reopened — that distinction was the first real bug in this codebase, and there is a test pinning it.
 
-The demo renders mid-stream and writes `docs/04-streamed.png` from a buffer that
-is deliberately cut mid-string:
-
-![Streamed](docs/05-streamed.png)
+![Streaming](docs/05-streamed.png)
 
 ## Reactivity
 
-`$name = value` statements populate a state dictionary. `StateRef` and ternary
-expressions read from it, so changing state changes what renders — no
-re-parsing, no rebuild from scratch:
+`$name = value` populates a state dictionary. `StateRef` and ternaries read from it, so the same document renders differently against different state — no re-parse.
 
 ```
 $mode = "warning"
-root = Card([t], $mode)
+root  = Card([t], $mode)
 ```
 
 ![Reactive](docs/02-reactive.png)
 
-## Forms that return values
+## Forms return values
 
-A `Form` is not decoration. Every `LineEdit` and `OptionButton` inside it carries
-its field name, and pressing an action button collects them into a dictionary:
+A `Form` is not decoration. Every field carries its name; an action button collects them:
 
 ```gdscript
 renderer.submitted.connect(func(form_name: String, values: Dictionary):
-    print(form_name, values)     # prefs {"city": "Osaka", "budget": "Mid", ...})
+    print(form_name, values)   # prefs {"city": "Osaka", "budget": "Mid"}
 ```
-
-`Select` honours both its placeholder (shown, disabled, when there are no items)
-and its preset `value` argument, so a form can arrive with a choice already made.
 
 ![Form](docs/03-form.png)
 
 ## Validation instead of crashes
 
-A typo in a component name should produce a message, not an exception. The
-library registry carries every component's signature — required args, optional
-args, expected types — and reports the same codes `lang-core` uses:
+A model will eventually typo a component name. That should produce a message, not take down your game:
 
 `unknown-component` · `missing-required` · `null-required` · `type-mismatch` · `excess-args`
 
-A component that fails lookup still renders as a labelled placeholder, so the
-rest of the document stays usable:
+The failing component degrades to a labelled placeholder. Everything else still renders.
 
 ![Validation](docs/04-validation.png)
 
-## Install
+## In a game
 
-Copy the addon into your project:
+This is the demo that matters, because it is the one a chatbot cannot copy.
+
+| | |
+| --- | --- |
+| **Dungeon keeps running** | The world simulates at 60 FPS behind the panel. No page, no reload, no pause. |
+| **State is real** | `HP`, `GOLD`, `DEPTH` are game variables. The panel answers the state you are actually in. |
+| **Buttons write back** | Paying the warden sets `gold` to 0 and heals you. That is a signal handler in the game, not a mockup. |
+| **Streamed mid-fight** | The dialogue tree is built chunk by chunk while combat continues underneath. |
+
+![NPC dialogue](docs/00-ingame.png)
+
+![Streaming into a live game](docs/00-streaming-ingame.png)
+
+## Install
 
 ```sh
 cp -r addons/openui_lang your-project/addons/
 ```
 
-Then, in any scene:
-
 ```gdscript
 const Renderer := preload("res://addons/openui_lang/openui_renderer.gd")
 
-var renderer := Renderer.new()
-renderer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-add_child(renderer)
+var ui := Renderer.new()
+ui.size_flags_vertical = Control.SIZE_EXPAND_FILL
+add_child(ui)
 
-# full document
-renderer.render_source("root = Card([t])\nt = TextContent(\"Hello\")")
+ui.render_source(document)        # whole document
+ui.feed_token_chunk(buffer)       # or a growing buffer, per token
 
-# or feed a growing buffer as the model streams
-renderer.feed_token_chunk(buffer)
+ui.action.connect(func(name, payload):
+    print("pressed ", name, " with ", payload))
 
-# actions come back as a signal
-renderer.action.connect(func(name: String, payload: Variant):
-    print("user pressed ", name, " with ", payload))
+ui.submitted.connect(func(form, values):
+    print(form, values))
 ```
 
-Requires Godot 4.4+. No dependencies, no plugins, pure GDScript.
+Godot 4.4+. No dependencies, no plugins, no build step.
 
-## Files
+## Repository
 
 ```
 addons/openui_lang/
-  openui_lang.gd        lexer + statement splitter + auto_close
-  openui_expr.gd        expression parser, 17-node AST
-  openui_library.gd     component signatures + validation + coverage
-  openui_renderer.gd    AST -> Godot Control tree
+  openui_lang.gd        lexer · statement splitter · auto_close
+  openui_expr.gd        expression parser · 17-node AST
+  openui_library.gd     component signatures · validation · coverage
+  openui_renderer.gd    AST → Godot Control tree
 demo/
-  demo.gd, demo.tscn    the scene that produced every screenshot here
-tests/
-  test_parser.gd        50 tests
-  test_renderer.gd      23 tests
-  test_validation.gd    12 tests
-  test_features.gd      16 tests (forms, select, tabs, stacked charts)
+  demo.gd, demo.tscn    the scene behind every screenshot
+  record.gd             the in-game dungeon demo
+tests/                  102 assertions, plain SceneTree scripts
 ```
 
 ## Tests
 
 ```sh
-godot --headless --script tests/test_parser.gd
-godot --headless --script tests/test_renderer.gd
-godot --headless --script tests/test_validation.gd
+godot --headless --script tests/test_parser.gd       # 50
+godot --headless --script tests/test_renderer.gd     # 24
+godot --headless --script tests/test_validation.gd   # 12
+godot --headless --script tests/test_features.gd     # 16
 ```
 
-102 assertions, plain GDScript `SceneTree` scripts — no test framework to
-install. They cover the lexer, statement splitting, operator precedence, the
-streaming repair, every component builder, the action signal, reactive state,
-ternary branches, unknown-component degradation, and the full validation set.
+**102 assertions, 0 failures.** No test framework — plain `SceneTree` scripts you can run on a CI box with no display.
 
-The renderer tests assert against the **actual node tree**: two `LineEdit`s for
-two `Input`s, two `Button`s, the chart present, the title text findable.
+They assert against the **actual node tree**, not just "it did not throw": two `LineEdit`s for two `Input`s, two `Button`s for a `Buttons`, the chart present, the title text findable, a form submit returning the values that were typed.
 
 ## Recording the demo
 
 ```sh
-xvfb-run -a godot --path .
+xvfb-run -a godot --path . --script tools/record_demo.gd
 ```
 
-Writes `docs/01-rendered.png` … `docs/04-streamed.png` and exits. Works headless
-because it screenshots the viewport rather than needing a window.
+Screenshots the viewport each frame to `/tmp/demo`, then `ffmpeg` cuts it to video. Works with no display because it never opens a window.
 
-## What it does not do
+## Limits
 
-- **No queries or mutations.** `RuntimeRef` nodes are parsed but not resolved;
-  there is no transport to a model in this package. Actions are emitted as
-  signals for the host app to handle.
-- **No animations.** Components appear; they do not transition. Godot's `Tween`
-  would be the place to add it.
-- **`Table` is a `GridContainer`,** not a sortable data grid. Godot ships no
-  table control, and a real one is a project of its own.
-- **`BarChart` styling is fixed.** It draws stacked or grouped series and axis
-  labels, but colours are hardcoded rather than theme-driven.
+Stated plainly, because a README that hides them is not useful:
+
+- **No model transport.** `RuntimeRef` parses but does not resolve. This package renders; it does not call an LLM. Actions come out as signals for your code to handle — that is the boundary, and it is deliberate.
+- **No animations.** Components appear. They do not transition. `Tween` is the right place to add it.
+- **`Table` is a `GridContainer`.** Godot ships no data-grid control. No sorting, no column resize.
+- **`BarChart` colours are hardcoded.** Stacked/grouped series and axis labels work; theming does not.
+- **One region of the spec, not the full language.** Statement-level `Assign` and ternaries are handled; queries, mutations and tool calls are not.
+
+---
+
+<div align="center">
+
+**102 tests · 14/14 components · 4 GDScript files, no dependencies**
+
+[OpenUI](https://www.openui.com) · [OpenUI Lang spec](https://www.openui.com/docs/openui-lang/syntax) · [#BurnTheChat](https://www.burnthechat.com)
+
+</div>
