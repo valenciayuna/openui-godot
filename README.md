@@ -25,11 +25,44 @@ a three-column table and a working button. Not a texture of a UI: an actual
 `PanelContainer` holding `Label`, `Button` and a custom `Control` that paints the
 chart in `_draw()`.
 
+<video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/openui-ingame.mp4" controls muted playsinline width="100%"></video>
+
+*An NPC dialogue panel, written by the model and streamed into a running game.
+Nothing in this frame was hardcoded — the panel is OpenUI Lang parsed at runtime.*
+
+![In-game dialogue](docs/00-ingame.png)
+
 <video src="https://github.com/valenciayuna/openui-godot/raw/master/docs/openui-demo.mp4" controls muted playsinline width="100%"></video>
 
-*20-second demo: render, reactivity, validation, streaming.*
+*The renderer on its own: render, reactivity, forms, validation, streaming.*
 
 ![Rendered dashboard](docs/01-rendered.png)
+
+## Why this is not a chat window
+
+Generative UI demos all look alike because they all render the same thing: a card
+in a browser tab. The interesting part of running OpenUI **inside a game engine**
+is that the interface is not the destination — it is part of a world that is
+still running.
+
+Three things that only work because this is Godot, not a web page:
+
+1. **The panel is drawn over a live world.** The dungeon behind it keeps
+   simulating at 60 FPS. No page. No reload. The dialogue box lands on top of a
+   character who is mid-animation.
+2. **It reads real game state.** `HP`, `GOLD`, `DEPTH` in the HUD are variables
+   the game owns. The panel is not describing a fictional scenario — it is
+   answering the state the player is actually in, and its buttons write back:
+   paying the warden sets `gold` to zero and heals you through the gate.
+3. **Streaming is not typing.** On the web, streaming a UI means text appearing
+   in a box. Here the control tree is rebuilt per chunk while the game loop
+   keeps its frame budget. The panel assembles itself without ever pausing the
+   world.
+
+That is the thing a chatbot cannot copy. An NPC that can hand you a new interface
+mid-fight, built from what the model knows about your run.
+
+![Streaming into a live game](docs/00-streaming-ingame.png)
 
 ## Why native matters
 
