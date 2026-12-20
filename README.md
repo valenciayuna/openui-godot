@@ -174,19 +174,35 @@ ui.submitted.connect(func(form, values):
 
 Godot 4.4+. No dependencies, no plugins, no build step.
 
+### See it work in one command
+
+```sh
+git clone https://github.com/valenciayuna/openui-godot
+cd openui-godot
+godot --path .          # opens the demo
+```
+
+The demo is an **editor**, not a video: type OpenUI Lang on the left, the
+interface appears on the right. Press **Stream it** to watch the same document
+assemble itself token by token.
+
 ## Repository
 
 ```
 addons/openui_lang/
-  openui_lang.gd        lexer · statement splitter · auto_close
-  openui_expr.gd        expression parser · 17-node AST
-  openui_library.gd     component signatures · validation · coverage
-  openui_renderer.gd    AST → Godot Control tree
+  openui_lang.gd        384 lines  lexer · statement splitter · auto_close
+  openui_expr.gd        248 lines  expression parser · 17-node AST
+  openui_library.gd     176 lines  component signatures · validation · coverage
+  openui_renderer.gd    831 lines  AST → Godot Control tree
 demo/
-  demo.gd, demo.tscn    the scene behind every screenshot
-  record.gd             the in-game dungeon demo
+  demo.gd, demo.tscn    interactive editor: type OpenUI Lang, watch it render
+tools/
+  record_demo.gd        records the walkthrough video, frame by frame
+  record_game.gd        records the in-game dungeon demo
 tests/                  102 assertions, plain SceneTree scripts
 ```
+
+1639 lines of implementation, 537 lines of tests.
 
 ## Tests
 
